@@ -1,16 +1,20 @@
 package net.borisshoes.linksinchat;
 
 import com.mojang.brigadier.Command;
+import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.permission.v1.PermissionPredicates;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.permissions.PermissionLevel;
 import net.minecraft.world.scores.Team;
 import net.minecraft.world.scores.TeamColor;
 import org.apache.logging.log4j.LogManager;
@@ -18,7 +22,6 @@ import org.apache.logging.log4j.Logger;
 
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.net.URL;
 
 import static net.minecraft.commands.Commands.argument;
 import static net.minecraft.commands.Commands.literal;
@@ -27,24 +30,29 @@ import static net.minecraft.commands.arguments.MessageArgument.message;
 
 public class Linksinchat implements ModInitializer {
    public static final Logger LOGGER = LogManager.getLogger("Links In Chat");
-   
+   public static final String MOD_ID = "linksinchat";
+
    @Override
    public void onInitialize(){
       LOGGER.info("Loading Links In Chat!");
       
-      CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, registrationEnvironment) -> {
-         dispatcher.register(literal("link")
-               .then(argument("message", message())
-                     .executes(ctx -> broadcast(ctx.getSource(), getMessage(ctx, "message").getString())))
-         );
-         dispatcher.register(literal("linkwhisper")
-               .then(argument("player", EntityArgument.player())
-                     .then(argument("message", message())
-                           .executes(ctx -> whisper(ctx.getSource(), getMessage(ctx, "message").getString(), EntityArgument.getPlayer(ctx, "player")))))
-         );
-      });
+      CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, registrationEnvironment) -> registerCommands(dispatcher));
    }
-   
+
+   public static void registerCommands(CommandDispatcher<CommandSourceStack> dispatcher){
+      dispatcher.register(literal("link")
+            .requires(PermissionPredicates.require(Identifier.fromNamespaceAndPath(MOD_ID, "link"), PermissionLevel.ALL))
+            .then(argument("message", message())
+                  .executes(ctx -> broadcast(ctx.getSource(), getMessage(ctx, "message").getString())))
+      );
+      dispatcher.register(literal("linkwhisper")
+            .requires(PermissionPredicates.require(Identifier.fromNamespaceAndPath(MOD_ID, "linkwhisper"), PermissionLevel.ALL))
+            .then(argument("player", EntityArgument.player())
+                  .then(argument("message", message())
+                        .executes(ctx -> whisper(ctx.getSource(), getMessage(ctx, "message").getString(), EntityArgument.getPlayer(ctx, "player")))))
+      );
+   }
+
    public static int broadcast(CommandSourceStack source, String message){
       try{
          final Component error = Component.literal("Invalid Link").withStyle(ChatFormatting.RED, ChatFormatting.ITALIC);
@@ -100,9 +108,11 @@ public class Linksinchat implements ModInitializer {
          TeamColor playerColor = abstractTeam != null ? abstractTeam.getColor().orElse(TeamColor.WHITE) : TeamColor.WHITE;
          
          if(player != null && !player.equals(target)){
+            Team targetTeam = target.getTeam();
+            TeamColor targetColor = targetTeam != null ? targetTeam.getColor().orElse(TeamColor.WHITE) : TeamColor.WHITE;
             final Component senderText = Component.literal("")
                   .append(Component.literal("You whisper a link to ").withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC))
-                  .append(Component.literal(source.getTextName()).withColor(playerColor.textColor()).withStyle(ChatFormatting.ITALIC));
+                  .append(Component.literal(target.getName().getString()).withColor(targetColor.textColor()).withStyle(ChatFormatting.ITALIC));
             
             final Component senderLink = Component.literal(message).withStyle(s ->
                   s.withClickEvent(new ClickEvent.OpenUrl(uri))
